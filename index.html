@@ -1,0 +1,181 @@
+<!-- web/index.html -->
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>S7 数据监控中心</title>
+<style>
+body{font-family:Arial;margin:0;background:#f0f2f5}
+.card{background:#fff;margin:20px;padding:20px;border-radius:8px;box-shadow:0 2px 12px rgba(0,0,0,0.1)}
+#realtime{font-family:monospace;background:#000;color:#0f0;padding:15px;border-radius:8px;height:200px;overflow:auto}
+.form-group{margin:10px 0}
+label{display:inline-block;width:100px}
+select, input[type="datetime-local"], button{padding:8px;margin:5px;border:1px solid #ddd;border-radius:4px}
+button{background:#4CAF50;color:white;cursor:pointer}
+button:hover{background:#45a049}
+#chart{height:400px;margin:20px 0}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head><body>
+<div class="card"><h1>S7 PLC 实时数据服务</h1></div>
+
+<div class="card">
+  <h2>实时数据</h2>
+  <pre id="realtime">连接中...</pre>
+</div>
+
+<div class="card">
+  <h2>历史曲线</h2>
+  <div class="form-group">
+    <label for="variable">变量名：</label>
+    <select id="variable">
+      <option value="TankLevel">TankLevel</option>
+      <option value="FlowRate">FlowRate</option>
+      <option value="PumpStatus">PumpStatus</option>
+      <option value="ValveOpen">ValveOpen</option>
+    </select>
+  </div>
+  <div class="form-group">
+    <label for="startTime">开始时间：</label>
+    <input type="datetime-local" id="startTime">
+    <label for="endTime">结束时间：</label>
+    <input type="datetime-local" id="endTime">
+  </div>
+  <div class="form-group">
+    <button id="queryBtn">查询</button>
+    <button id="exportBtn">导出CSV</button>
+  </div>
+  <canvas id="chart"></canvas>
+</div>
+
+<script>
+// 实时数据连接
+const es = new EventSource("/events");
+const pre = document.getElementById("realtime");
+
+es.onmessage = e => {
+  const d = JSON.parse(e.data);
+  const ts = d.ts;
+  delete d.ts;
+  pre.textContent = new Date(ts).toLocaleString() + "\n" + 
+    Object.entries(d).map(([k,v])=>`${k}: ${v}`).join("\n");
+};
+
+// 历史曲线功能
+let chart;
+
+// 初始化图表
+function initChart() {
+  const ctx = document.getElementById('chart').getContext('2d');
+  chart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: [],
+      datasets: [{
+        label: '',
+        data: [],
+        borderColor: 'rgba(75, 192, 192, 1)',
+        backgroundColor: 'rgba(75, 192, 192, 0.2)',
+        tension: 0.1
+      }]
+    },
+    options: {
+      responsive: true,
+      scales: {
+        x: {
+          title: {
+            display: true,
+            text: '时间'
+          }
+        },
+        y: {
+          title: {
+            display: true,
+            text: '数值'
+          }
+        }
+      },
+      plugins: {
+        tooltip: {
+          mode: 'index',
+          intersect: false
+        }
+      }
+    }
+  });
+}
+
+// 查询历史数据
+async function queryHistory() {
+  const variable = document.getElementById('variable').value;
+  const startTime = document.getElementById('startTime').value;
+  const endTime = document.getElementById('endTime').value;
+
+  if (!startTime || !endTime) {
+    alert('请选择时间范围');
+    return;
+  }
+
+  // 转换为RFC3339格式
+  const startRFC3339 = new Date(startTime).toISOString();
+  const endRFC3339 = new Date(endTime).toISOString();
+
+  try {
+    const response = await fetch(`/api/history?name=${variable}&start=${startRFC3339}&end=${endRFC3339}`);
+    if (!response.ok) {
+      throw new Error(`HTTP error! status: ${response.status}`);
+    }
+    const data = await response.json();
+    
+    // 更新图表
+    const labels = data.map(item => new Date(item.timestamp).toLocaleString());
+    const values = data.map(item => parseFloat(item.value));
+    
+    chart.data.labels = labels;
+    chart.data.datasets[0].label = variable;
+    chart.data.datasets[0].data = values;
+    chart.update();
+  } catch (error) {
+    console.error('查询失败:', error);
+    alert('查询失败，请检查网络或参数');
+  }
+}
+
+// 导出数据
+function exportData() {
+  const variable = document.getElementById('variable').value;
+  const startTime = document.getElementById('startTime').value;
+  const endTime = document.getElementById('endTime').value;
+
+  if (!startTime || !endTime) {
+    alert('请选择时间范围');
+    return;
+  }
+
+  // 转换为RFC3339格式
+  const startRFC3339 = new Date(startTime).toISOString();
+  const endRFC3339 = new Date(endTime).toISOString();
+
+  // 构建导出URL并下载
+  const exportUrl = `/api/export?name=${variable}&start=${startRFC3339}&end=${endRFC3339}&format=csv`;
+  window.open(exportUrl, '_blank');
+}
+
+// 设置默认时间范围（过去1小时）
+function setDefaultTimeRange() {
+  const end = new Date();
+  const start = new Date(end.getTime() - 60 * 60 * 1000); // 1小时前
+  
+  // 转换为localdatetime格式
+  document.getElementById('startTime').value = start.toISOString().slice(0, 16);
+  document.getElementById('endTime').value = end.toISOString().slice(0, 16);
+}
+
+// 页面加载完成后初始化
+window.addEventListener('DOMContentLoaded', () => {
+  initChart();
+  setDefaultTimeRange();
+  
+  // 绑定事件
+  document.getElementById('queryBtn').addEventListener('click', queryHistory);
+  document.getElementById('exportBtn').addEventListener('click', exportData);
+});
+</script>
+</body></html>

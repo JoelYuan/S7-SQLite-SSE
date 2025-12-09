@@ -1,0 +1,16 @@
+interval_ms: 1000          # 采集周期，默认 1000ms
+http_port: ":8080"         # Web 和 SSE 端口
+
+plcs:
+  PLC1:                    # 随便起名，后面 area 会引用
+    ip: "192.168.1.11"
+    rack: 0
+    slot: 1                # 200 Smart 固定 1，300/1200/1500 通常 slot=1 或 2
+
+areas:
+  - name: "DB1_Data"
+    plc: "PLC1"
+    db: 1
+    start: 600
+    size: 200
+    byte_order: "ABCD"     # S7-200 Smart 使用大端序（ABCD）
